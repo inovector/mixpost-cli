@@ -107,6 +107,7 @@ Getting started:
 		newAuthCommand(),
 		newConfigCommand(),
 		newAccountCommand(),
+		newAccountGroupCommand(),
 		newPostCommand(),
 		newTagCommand(),
 		newMediaCommand(),
