@@ -11,10 +11,13 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    # Hosted macOS runners queue for long stretches, so pull requests skip
+    # them; macOS still runs on every push to main.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ github.event_name == 'push' && fromJSON('["ubuntu-latest","macos-latest","windows-latest"]') || fromJSON('["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
