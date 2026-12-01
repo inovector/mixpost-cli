@@ -228,6 +228,7 @@ Workspace-scoped. These use the workspace from `-w` or the active profile:
 
 ```
 mixpost account      list|get|actions|run
+mixpost account-group list|get|create|update|delete
 mixpost post         list|get|create|update|schedule|queue|approve|delete
 mixpost tag          list|get|create|update|delete
 mixpost media        list|get|upload|status|update|delete
@@ -411,6 +412,21 @@ mixpost account actions <account-uuid>                 # what it can do, -o json
 mixpost account run <account-uuid> list-boards
 mixpost account run <account-uuid> create-board --input name=Recipes --input privacy=SECRET
 ```
+
+### Account groups
+
+An account group is a named set of accounts, such as one client's profiles.
+Accounts are named the same way as in `post create`: by id, uuid, username or
+provider.
+
+```bash
+mixpost account-group create --name "Client A" --account acme_x --account acme_linkedin
+mixpost account-group update <group-uuid> --add-account acme_threads --remove-account acme_x
+mixpost account-group update <group-uuid> --account 7,9      # replace the whole set
+mixpost account list --group <group-uuid>                     # the accounts in a group
+```
+
+Deleting a group keeps its accounts connected.
 
 ### Any endpoint
 
