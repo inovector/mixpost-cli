@@ -621,3 +621,244 @@ func TestLoginWithoutAKeySaysWhereToCreateOne(t *testing.T) {
 		t.Errorf("stderr = %q, want the link to the personal keys page", stderr)
 	}
 }
+
+const approvalPost = "8eb4e98d-0000-4000-8000-000000000001"
+
+func TestPostSendForApprovalSendsTheApproverOnlyWhenGiven(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/send-for-approval/" + approvalPost: `{"success":true}`,
+		"POST /posts/send-for-approval/b1b06706":        `{"success":true}`,
+	})
+
+	if _, stderr, code := run(t, api, "post", "send-for-approval", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if raw := api.last(t, "POST", "/posts/send-for-approval/"+approvalPost).Raw; strings.TrimSpace(raw) != "" {
+		t.Errorf("body = %q, want none so the post goes to the manager", raw)
+	}
+
+	if _, stderr, code := run(t, api, "post", "send-for-approval", approvalPost, "b1b06706", "--approver", "7"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	for _, path := range []string{"/posts/send-for-approval/" + approvalPost, "/posts/send-for-approval/b1b06706"} {
+		if body := api.last(t, "POST", path).Body; body["approver_id"] != float64(7) {
+			t.Errorf("%s body = %v, want approver_id 7", path, body)
+		}
+	}
+}
+
+func TestPostWithdrawSendsNoBody(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/withdraw/" + approvalPost: `{"success":true}`,
+	})
+	if _, stderr, code := run(t, api, "post", "withdraw", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if raw := api.last(t, "POST", "/posts/withdraw/"+approvalPost).Raw; strings.TrimSpace(raw) != "" {
+		t.Errorf("body = %q, want none", raw)
+	}
+}
+
+func TestPostRequestChangesNeedsANote(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/request-changes/" + approvalPost: `{"success":true}`,
+	})
+	if _, _, code := run(t, api, "post", "request-changes", approvalPost); code != ExitUsage {
+		t.Errorf("exit code = %d, want %d without --note", code, ExitUsage)
+	}
+	if n := api.count("POST", "/posts/request-changes/"+approvalPost); n != 0 {
+		t.Errorf("%d requests made without a note", n)
+	}
+
+	if _, stderr, code := run(t, api, "post", "request-changes", approvalPost, "--note", "Shorten the intro"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if body := api.last(t, "POST", "/posts/request-changes/"+approvalPost).Body; body["note"] != "Shorten the intro" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestPostDeclineSendsTheNoteOnlyWhenGiven(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/decline/" + approvalPost: `{"success":true}`,
+	})
+	if _, stderr, code := run(t, api, "post", "decline", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if raw := api.last(t, "POST", "/posts/decline/"+approvalPost).Raw; strings.TrimSpace(raw) != "" {
+		t.Errorf("body = %q, want none", raw)
+	}
+
+	if _, stderr, code := run(t, api, "post", "decline", approvalPost, "--note", "Off-brand"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if body := api.last(t, "POST", "/posts/decline/"+approvalPost).Body; body["note"] != "Off-brand" {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestPostMoveToDraftSendsNoteAndNotifyAuthor(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/move-to-draft/" + approvalPost: `{"success":true}`,
+	})
+	if _, stderr, code := run(t, api, "post", "move-to-draft", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if raw := api.last(t, "POST", "/posts/move-to-draft/"+approvalPost).Raw; strings.TrimSpace(raw) != "" {
+		t.Errorf("body = %q, want none so the author is not told", raw)
+	}
+
+	if _, stderr, code := run(t, api, "post", "move-to-draft", approvalPost, "--note", "Holding", "--notify-author"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body := api.last(t, "POST", "/posts/move-to-draft/"+approvalPost).Body
+	if body["note"] != "Holding" || body["notify_author"] != true {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestPostScheduleSendsForApproval(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/schedule/" + approvalPost: `{"success":true}`,
+	})
+	if _, stderr, code := run(t, api, "post", "schedule", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body := api.last(t, "POST", "/posts/schedule/"+approvalPost).Body
+	if _, present := body["send_for_approval"]; present {
+		t.Errorf("body = %v, want no approval fields without the flags", body)
+	}
+	if _, present := body["approver_id"]; present {
+		t.Errorf("body = %v, want no approval fields without the flags", body)
+	}
+
+	if _, stderr, code := run(t, api, "post", "schedule", approvalPost, "--send-for-approval", "--approver", "7"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body = api.last(t, "POST", "/posts/schedule/"+approvalPost).Body
+	if body["send_for_approval"] != true || body["approver_id"] != float64(7) || body["postNow"] != false {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestPostQueueSendsABodyOnlyForApproval(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"POST /posts/add-to-queue/" + approvalPost: `{"success":true}`,
+	})
+	if _, stderr, code := run(t, api, "post", "queue", approvalPost); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if raw := api.last(t, "POST", "/posts/add-to-queue/"+approvalPost).Raw; strings.TrimSpace(raw) != "" {
+		t.Errorf("body = %q, want none", raw)
+	}
+
+	if _, stderr, code := run(t, api, "post", "queue", approvalPost, "--send-for-approval"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body := api.last(t, "POST", "/posts/add-to-queue/"+approvalPost).Body
+	if body["send_for_approval"] != true {
+		t.Errorf("body = %v", body)
+	}
+	if _, present := body["approver_id"]; present {
+		t.Errorf("body = %v, want no approver_id without --approver", body)
+	}
+
+	if _, stderr, code := run(t, api, "post", "add-to-queue", approvalPost, "--approver", "7"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body = api.last(t, "POST", "/posts/add-to-queue/"+approvalPost).Body
+	if body["approver_id"] != float64(7) {
+		t.Errorf("body = %v", body)
+	}
+	if _, present := body["send_for_approval"]; present {
+		t.Errorf("body = %v, want no send_for_approval without the flag", body)
+	}
+}
+
+func TestPostListFiltersByApprovalState(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"GET /posts": `{"data":[],"links":{"next":null}}`,
+	})
+	_, stderr, code := run(t, api, "post", "list", "--approval", "pending_approval,declined", "--approval", "assigned_to_me")
+	if code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	got := api.last(t, "GET", "/posts").Query["approval[]"]
+	if strings.Join(got, ",") != "pending_approval,declined,assigned_to_me" {
+		t.Errorf("approval[] = %v", got)
+	}
+
+	if _, _, code := run(t, api, "post", "list", "--approval", "approved"); code != ExitUsage {
+		t.Errorf("exit code = %d, want %d for an unknown approval state", code, ExitUsage)
+	}
+}
+
+func TestApproverListShowsWhoCanApprove(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"GET /approvers": `{"data":[{"id":1,"name":"Dana Reyes","is_manager":true},{"id":7,"name":"Sam Ortiz","is_manager":false}]}`,
+	})
+	stdout, stderr, code := run(t, api, "approver", "list", "-o", "id")
+	if code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	if strings.TrimSpace(stdout) != "1\n7" {
+		t.Errorf("stdout = %q, want one approver id per line", stdout)
+	}
+	if n := api.count("GET", "/approvers"); n != 1 {
+		t.Errorf("GET /approvers made %d times", n)
+	}
+}
+
+func TestPostUpdateDoesNotSendTheApprovalBack(t *testing.T) {
+	withApproval := strings.Replace(scheduledPost, `"status": "scheduled",`,
+		`"status": "draft", "approval": {"status": "changes_requested", "note": "Shorten it", "approver": {"id": 1, "name": "Dana"}},`, 1)
+	api := newFakeAPI(map[string]string{
+		"GET /posts/" + approvalPost: withApproval,
+		"PUT /posts/" + approvalPost: `{}`,
+	})
+	if _, stderr, code := run(t, api, "post", "update", approvalPost, "--text", "Shorter"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body := api.last(t, "PUT", "/posts/"+approvalPost).Body
+	for _, key := range []string{"approval", "status"} {
+		if _, present := body[key]; present {
+			t.Errorf("body carries %q, a response-only field: %v", key, body)
+		}
+	}
+}
+
+func TestPostCreateSendsForApprovalOnlyWithTheFlags(t *testing.T) {
+	api := newFakeAPI(map[string]string{
+		"GET /accounts": accountsPayload,
+		"POST /posts":   `{"uuid":"` + approvalPost + `"}`,
+	})
+	if _, stderr, code := run(t, api, "post", "create", "--text", "Hello", "--account", "acme"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body := api.last(t, "POST", "/posts").Body
+	for _, key := range []string{"send_for_approval", "approver_id"} {
+		if _, present := body[key]; present {
+			t.Errorf("body carries %q without the flags: %v", key, body)
+		}
+	}
+
+	if _, stderr, code := run(t, api, "post", "create", "--text", "Hello", "--account", "acme", "--send-for-approval", "--approver", "7"); code != ExitOK {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+	}
+	body = api.last(t, "POST", "/posts").Body
+	if body["send_for_approval"] != true || body["approver_id"] != float64(7) {
+		t.Errorf("body = %v", body)
+	}
+}
+
+func TestPostUpdateHasNoApprovalFlags(t *testing.T) {
+	api := newFakeAPI(nil)
+	for _, flag := range []string{"--send-for-approval", "--approver=7"} {
+		if _, _, code := run(t, api, "post", "update", approvalPost, flag); code != ExitUsage {
+			t.Errorf("post update %s: exit code = %d, want %d for an unknown flag", flag, code, ExitUsage)
+		}
+	}
+	if len(api.requests) != 0 {
+		t.Errorf("requests made: %+v", api.requests)
+	}
+}

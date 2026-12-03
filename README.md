@@ -229,7 +229,9 @@ Workspace-scoped. These use the workspace from `-w` or the active profile:
 ```
 mixpost account      list|get|actions|run
 mixpost account-group list|get|create|update|delete
-mixpost post         list|get|create|update|schedule|queue|approve|delete
+mixpost post         list|get|create|update|schedule|queue|delete
+mixpost post         send-for-approval|withdraw|approve|request-changes|decline|move-to-draft
+mixpost approver     list
 mixpost tag          list|get|create|update|delete
 mixpost media        list|get|upload|status|update|delete
 mixpost media folder list|create|update|delete
@@ -332,7 +334,43 @@ Filters on `post list` run on the server, so they reach the whole workspace:
 ```bash
 mixpost post list --status scheduled --account linkedin --all
 mixpost post list --keyword launch --tag campaign
+mixpost post list --approval assigned_to_me
 ```
+
+### Approval
+
+A post either goes out when it is scheduled or waits for an approver, depending
+on how you publish in the workspace. `--send-for-approval` sends it to an
+approver even when you publish directly, and `--approver` picks who gets it;
+without one it goes to your manager, or to every approver when you have none.
+`mixpost approver list` shows the ids to pass, with your manager marked.
+
+```bash
+mixpost approver list
+mixpost post schedule <post-uuid> --at "2026-09-10 15:00" --send-for-approval --approver 7
+mixpost post queue <post-uuid> --send-for-approval
+mixpost post create --text "Launching today" --account linkedin \
+  --at "2026-09-10 15:00" --schedule --send-for-approval --approver 7
+
+# send it as it is, keeping its time or leaving the approver to pick one
+mixpost post send-for-approval <post-uuid> --approver 7
+mixpost post withdraw <post-uuid>
+```
+
+An approver approves a post, returns it to its author as a draft with a note,
+or ends the approval without a verdict:
+
+```bash
+mixpost post list --approval assigned_to_me
+mixpost post approve <post-uuid>
+mixpost post request-changes <post-uuid> --note "Shorten the intro"
+mixpost post decline <post-uuid> --note "Off-brand for this campaign"
+mixpost post move-to-draft <post-uuid> --notify-author
+```
+
+`--approval` on `post list` takes `pending_approval`, `changes_requested`,
+`declined` and `assigned_to_me`, repeated or comma-separated. Every approval
+command takes several post uuids at once.
 
 Deleting moves posts to the trash. `--permanent` deletes for good and asks first;
 add `--yes` to confirm in a script.

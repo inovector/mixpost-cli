@@ -36,7 +36,12 @@ func newPostCommand() *cobra.Command {
 		newPostUpdateCommand(),
 		newPostScheduleCommand(),
 		newPostQueueCommand(),
+		newPostSendForApprovalCommand(),
+		newPostWithdrawCommand(),
 		newPostApproveCommand(),
+		newPostRequestChangesCommand(),
+		newPostDeclineCommand(),
+		newPostMoveToDraftCommand(),
 		newPostDeleteCommand(),
 	)
 	return cmd
@@ -56,6 +61,7 @@ func newPostListCommand() *cobra.Command {
 		keyword       string
 		accounts      []string
 		tags          []string
+		approval      []string
 		filters       []string
 	)
 
@@ -67,9 +73,10 @@ func newPostListCommand() *cobra.Command {
 
 Every filter is applied by the API, so it reaches the whole workspace rather
 than the page in hand. --account and --tag match posts carrying any of the
-given ones. --filter passes any other query parameter untouched.`,
+given ones, and --approval posts in any of the given approval states. --filter passes any other query parameter untouched.`,
 		Example: `  mixpost post list --status scheduled --all
   mixpost post list --keyword launch --account linkedin
+  mixpost post list --approval assigned_to_me
   mixpost post list --trashed -o id | xargs mixpost post delete --permanent --yes`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -98,6 +105,12 @@ given ones. --filter passes any other query parameter untouched.`,
 			}
 			if keyword != "" {
 				query.Set("keyword", keyword)
+			}
+			for _, state := range splitList(approval) {
+				if !contains(postApprovalStates, state) {
+					return usageError(fmt.Errorf("--approval must be one of: %s", strings.Join(postApprovalStates, ", ")))
+				}
+				query.Add("approval[]", state)
 			}
 			if len(accounts) > 0 {
 				ids, err := resolveAccountIDs(ctxOf(cmd), env.Client, splitList(accounts))
@@ -129,10 +142,12 @@ given ones. --filter passes any other query parameter untouched.`,
 	f.StringVar(&keyword, "keyword", "", "only posts whose text contains this")
 	f.StringArrayVarP(&accounts, "account", "a", nil, "only posts to this account (id, uuid, username or provider); repeatable")
 	f.StringArrayVarP(&tags, "tag", "t", nil, "only posts with this tag (id, uuid or name); repeatable")
+	f.StringArrayVar(&approval, "approval", nil, "only posts in this approval state: "+strings.Join(postApprovalStates, ", ")+"; repeatable")
 	f.StringArrayVar(&filters, "filter", nil, "extra query parameter as key=value; repeatable")
 	cmd.MarkFlagsMutuallyExclusive("status", "trashed")
 	cmd.RegisterFlagCompletionFunc("status", fixedCompletion(postStatuses))
 	cmd.RegisterFlagCompletionFunc("exclude-status", fixedCompletion(postExcludeStatuses))
+	cmd.RegisterFlagCompletionFunc("approval", fixedCompletion(postApprovalStates))
 	return cmd
 }
 
@@ -152,7 +167,10 @@ func newPostGetCommand() *cobra.Command {
 }
 
 func newPostCreateCommand() *cobra.Command {
-	var post postFlags
+	var (
+		post     postFlags
+		approval approvalFlags
+	)
 
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -161,10 +179,16 @@ func newPostCreateCommand() *cobra.Command {
 
 Without any scheduling flag the post is left as a draft. Repeat --text to build
 a thread: each occurrence becomes one content block, and --link and --media
-line up with the blocks in the same order.`,
+line up with the blocks in the same order.
+
+--send-for-approval sends the post to an approver even when you publish
+directly: at its time with --schedule, --now or --queue, and otherwise as it
+is, for the approver to pick a time. --approver names who gets it; see
+'mixpost approver list'.`,
 		Example: `  mixpost post create --text "Hello world" --account twitter --schedule --at "2026-09-10 15:00"
   mixpost post create --text "Part 1" --text "Part 2" --account 1 --account 2 --now
   mixpost post create --text "Launch" --media 4,5 --tag launch --create-tags
+  mixpost post create --text "Review me" --account linkedin --send-for-approval --approver 7
   cat post.json | mixpost post create -f -`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -175,6 +199,7 @@ line up with the blocks in the same order.`,
 			if _, ok := body["versions"]; !ok {
 				return usageError(fmt.Errorf("a post needs content: pass --text, --text-file, --media or --file"))
 			}
+			body = approval.apply(cmd, body)
 
 			resp, err := env.Client.Call(ctxOf(cmd), http.MethodPost, "posts", nil, body)
 			if err != nil {
@@ -184,6 +209,7 @@ line up with the blocks in the same order.`,
 		},
 	}
 	post.register(cmd)
+	approval.register(cmd)
 	return cmd
 }
 
@@ -242,8 +268,9 @@ what its platforms require.`,
 
 func newPostScheduleCommand() *cobra.Command {
 	var (
-		now  bool
-		when scheduleFlags
+		now      bool
+		when     scheduleFlags
+		approval approvalFlags
 	)
 
 	cmd := &cobra.Command{
@@ -255,12 +282,17 @@ Without a time the post goes out at the date and time already stored on it.
 --at, or --date with --time, moves it as it is scheduled. --account-at gives an
 account a time of its own; accounts without one publish with the post.
 
+Whether the post goes out or waits for an approver depends on how you publish
+in the workspace. --send-for-approval sends it to an approver even when you
+publish directly, and --approver names who gets it; see 'mixpost approver list'.
+
 The post is checked against what each of its platforms requires first, and a
 422 lists every requirement it does not meet.`,
 		Example: `  mixpost post schedule 8eb4e98d-...
   mixpost post schedule 8eb4e98d-... --now
   mixpost post schedule 8eb4e98d-... --at "2026-09-10 15:00" --tz Europe/Chisinau
-  mixpost post schedule 8eb4e98d-... --at "2026-09-10 15:00" --account-at linkedin="2026-09-10 18:00"`,
+  mixpost post schedule 8eb4e98d-... --at "2026-09-10 15:00" --account-at linkedin="2026-09-10 18:00"
+  mixpost post schedule 8eb4e98d-... --at "2026-09-10 15:00" --send-for-approval --approver 7`,
 		Args: minArgs(1, "mixpost post schedule <post-uuid>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if now && when.changed(cmd) {
@@ -274,6 +306,7 @@ The post is checked against what each of its platforms requires first, and a
 				body = map[string]any{}
 			}
 			body["postNow"] = now
+			body = approval.apply(cmd, body)
 
 			for _, uuid := range args {
 				resp, err := env.Client.Call(ctxOf(cmd), http.MethodPost, "posts/schedule/"+uuid, nil, body)
@@ -289,18 +322,32 @@ The post is checked against what each of its platforms requires first, and a
 	}
 	cmd.Flags().BoolVar(&now, "now", false, "publish immediately instead of at the stored time")
 	when.register(cmd)
+	approval.register(cmd)
 	return cmd
 }
 
 func newPostQueueCommand() *cobra.Command {
-	return &cobra.Command{
+	var approval approvalFlags
+
+	cmd := &cobra.Command{
 		Use:     "queue <post-uuid>...",
 		Aliases: []string{"add-to-queue"},
 		Short:   "Add posts to the publishing queue",
-		Args:    minArgs(1, "mixpost post queue <post-uuid>"),
+		Long: `Schedule posts at the next free slot of the workspace's posting schedule.
+
+Whether a post goes out or waits for an approver depends on how you publish in
+the workspace. --send-for-approval sends it to an approver even when you publish
+directly, and --approver names who gets it; see 'mixpost approver list'.`,
+		Example: `  mixpost post queue 8eb4e98d-...
+  mixpost post queue 8eb4e98d-... --send-for-approval --approver 7`,
+		Args: minArgs(1, "mixpost post queue <post-uuid>"),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var body any
+			if approval.changed(cmd) {
+				body = approval.apply(cmd, nil)
+			}
 			for _, uuid := range args {
-				resp, err := env.Client.Call(ctxOf(cmd), http.MethodPost, "posts/add-to-queue/"+uuid, nil, nil)
+				resp, err := env.Client.Call(ctxOf(cmd), http.MethodPost, "posts/add-to-queue/"+uuid, nil, body)
 				if err != nil {
 					return err
 				}
@@ -311,6 +358,8 @@ func newPostQueueCommand() *cobra.Command {
 			return nil
 		},
 	}
+	approval.register(cmd)
+	return cmd
 }
 
 func newPostApproveCommand() *cobra.Command {

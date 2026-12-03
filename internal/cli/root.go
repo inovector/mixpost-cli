@@ -109,6 +109,7 @@ Getting started:
 		newAccountCommand(),
 		newAccountGroupCommand(),
 		newPostCommand(),
+		newApproverCommand(),
 		newTagCommand(),
 		newMediaCommand(),
 		newMentionCommand(),
