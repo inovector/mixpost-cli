@@ -286,6 +286,12 @@ mixpost post create --text "Sensitive" --account mastodon \
   --option mastodon.sensitive=true \
   --option youtube.title="Release notes"
 
+# Instagram's Paid partnership and AI info labels (Facebook Login accounts only
+# carry Paid partnership; neither label goes on a story)
+mixpost post create --text "Made with our partner" --media 4 --account instagram \
+  --option instagram.paid_partnership=true \
+  --option instagram.ai_generated=true
+
 # a video (media 4) with its cover: image 9, and the frame at 2.5s for TikTok
 mixpost post create --text "Behind the scenes" --media 4 \
   --thumbnail 4=9 --thumbnail-at 4=2.5s --account tiktok --account instagram
