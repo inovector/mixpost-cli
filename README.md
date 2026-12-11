@@ -292,6 +292,10 @@ mixpost post create --text "Made with our partner" --media 4 --account instagram
   --option instagram.paid_partnership=true \
   --option instagram.ai_generated=true
 
+# an Instagram post published as a feed post and as a story for every image
+mixpost post create --text "New collection" --media 4,5 --account instagram \
+  --option 'instagram.type=["post","story"]'
+
 # a video (media 4) with its cover: image 9, and the frame at 2.5s for TikTok
 mixpost post create --text "Behind the scenes" --media 4 \
   --thumbnail 4=9 --thumbnail-at 4=2.5s --account tiktok --account instagram
