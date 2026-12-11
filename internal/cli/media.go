@@ -52,7 +52,7 @@ func newMediaCommand() *cobra.Command {
 }
 
 var (
-	mediaTypes  = []string{"image", "gif", "video"}
+	mediaTypes  = []string{"image", "gif", "video", "document"}
 	mediaUsages = []string{"published", "scheduled", "draft", "unused"}
 	mediaSorts  = []string{"newest", "oldest", "name", "size"}
 )
