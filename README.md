@@ -296,6 +296,10 @@ mixpost post create --text "Made with our partner" --media 4 --account instagram
 mixpost post create --text "New collection" --media 4,5 --account instagram \
   --option 'instagram.type=["post","story"]'
 
+# a PDF (media 12) that LinkedIn publishes as a carousel, with its title
+mixpost post create --text "Our Q4 report" --media 12 --account linkedin \
+  --option linkedin.document_title="Q4 report"
+
 # a video (media 4) with its cover: image 9, and the frame at 2.5s for TikTok
 mixpost post create --text "Behind the scenes" --media 4 \
   --thumbnail 4=9 --thumbnail-at 4=2.5s --account tiktok --account instagram
@@ -365,6 +369,7 @@ mixpost post create -f template.json --at "2026-09-10 15:00"
 ```bash
 mixpost media upload photo.jpg                      # single request
 mixpost media upload video.mp4 --alt-text "Demo"    # chunked when it is large
+mixpost media upload deck.pdf                       # a PDF, for LinkedIn
 mixpost media upload https://example.com/photo.jpg  # the instance downloads it
 mixpost media upload *.png -o id                    # ids, ready to pipe
 ```

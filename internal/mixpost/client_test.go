@@ -488,6 +488,20 @@ func TestDetectMIME(t *testing.T) {
 	}
 }
 
+func TestDetectMIMEOfAPDF(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "deck.PDF")
+	if err := os.WriteFile(path, []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DetectMIME(path)
+	if err != nil {
+		t.Fatalf("DetectMIME: %v", err)
+	}
+	if got != "application/pdf" {
+		t.Errorf("mime = %q, want application/pdf", got)
+	}
+}
+
 // multipartFieldNames is a guard against a rename breaking the chunk contract.
 func TestChunkFieldNames(t *testing.T) {
 	factory := fileMultipart(map[string]string{"upload_session": "up-1", "chunk_index": "0"}, "chunk", "f.part0", writeTemp(t, "abc"), 0, 0)

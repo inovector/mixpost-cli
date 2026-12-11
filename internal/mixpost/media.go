@@ -448,6 +448,7 @@ var mediaTypes = map[string]string{
 	".webm": "video/webm",
 	".flv":  "video/x-flv",
 	".wmv":  "video/x-ms-wmv",
+	".pdf":  "application/pdf",
 }
 
 // DetectMIME resolves a file's media type from its extension, falling back to
